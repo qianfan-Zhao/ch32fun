@@ -44,6 +44,7 @@ extern const struct RiscVChip_s ch32v303;
 extern const struct RiscVChip_s ch32v305;
 extern const struct RiscVChip_s ch32v307;
 extern const struct RiscVChip_s ch32v317;
+extern const struct RiscVChip_s ch32v407;
 extern const struct RiscVChip_s ch32h415;
 extern const struct RiscVChip_s ch32h416;
 extern const struct RiscVChip_s ch32h417;

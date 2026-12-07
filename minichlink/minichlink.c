@@ -1555,6 +1555,11 @@ static int DefaultDetermineChipType( void * dev )
 				iss->target_chip = &ch32v317;
 				chip_id_address = 0x1ffff704;
 			}
+			else if( masked_id == 0x46700000 )
+			{
+				iss->target_chip = &ch32v407;
+				chip_id_address = 0x1ffff704;
+			}
 			else if( masked_id == 0x00200000 )
 			{
 				iss->target_chip = &ch32v002;
@@ -2012,7 +2017,7 @@ static int DefaultWriteWord( void * dev, uint32_t address_to_write, uint32_t dat
 				0x4200c254 : 0x42000001  );
 
 			MCF.WriteReg32( dev, DMPROGBUF4,
-				(iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x  || iss->target_chip_type == CHIP_CH32H41x) ?
+				(iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x  || iss->target_chip_type == CHIP_CH32H41x || iss->target_chip_type == CHIP_CH32V4xx) ?
 				0xfc758809 : 0xfc758805 );
 
 			MCF.WriteReg32( dev, DMPROGBUF5, 0x90029002 );
@@ -2259,7 +2264,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 				{
 					if( !skip_erase && !InternalIsMemoryErased( iss, base ) )
 						MCF.Erase( dev, base, sectorsize, 0 );
-					if( iss->target_chip_type != CHIP_CH32V20x && iss->target_chip_type != CHIP_CH32V30x && iss->target_chip_type != CHIP_CH32H41x )
+					if( iss->target_chip_type != CHIP_CH32V20x && iss->target_chip_type != CHIP_CH32V30x && iss->target_chip_type != CHIP_CH32H41x && iss->target_chip_type != CHIP_CH32V4xx )
 					{
 						// V003, x035, maybe more.
 						MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, CR_PAGE_PG ); // THIS IS REQUIRED, (intptr_t)&FLASH->CTLR = 0x40022010
@@ -2302,7 +2307,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 
 				if( is_flash )
 				{
-					if( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x )
+					if( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x || iss->target_chip_type == CHIP_CH32V4xx )
 					{
 						MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, page_cmd ); // Page Start
 					}
@@ -2346,7 +2351,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 				{
 					if( !InternalIsMemoryErased( iss, base ) ) MCF.Erase( dev, base, sectorsize, 0 );
 
-					if( iss->target_chip_type != CHIP_CH32V20x && iss->target_chip_type != CHIP_CH32V30x && iss->target_chip_type != CHIP_CH32H41x )
+					if( iss->target_chip_type != CHIP_CH32V20x && iss->target_chip_type != CHIP_CH32V30x && iss->target_chip_type != CHIP_CH32H41x && iss->target_chip_type != CHIP_CH32V4xx )
 					{
 						// V003, x035, maybe more.
 						MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, CR_PAGE_PG ); // THIS IS REQUIRED, (intptr_t)&FLASH->CTLR = 0x40022010
@@ -2381,7 +2386,7 @@ int DefaultWriteBinaryBlob( void * dev, uint32_t address_to_write, uint32_t blob
 						// On the v2xx, v3xx, you also need to make sure FLASH->STATR & 2 is not set.  This is only an issue when running locally.
 					}
 
-					if( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x )
+					if( iss->target_chip_type == CHIP_CH32V20x || iss->target_chip_type == CHIP_CH32V30x || iss->target_chip_type == CHIP_CH32H41x || iss->target_chip_type == CHIP_CH32V4xx )
 					{
 						MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, page_cmd ); // Page Start
 					}
@@ -2632,6 +2637,36 @@ int DefaultErase( void * dev, uint32_t address, uint32_t length, int type )
 	}
 	else
 	{
+		if( iss->target_chip_type == CHIP_CH32V4xx )
+		{
+			// CH32V407 has no FTER (fast page erase) bit; only 4K sector (PER) and mass erase.
+			// Erase on 4K boundaries, and mark every program page inside the 4K region as erased,
+			// since DEFAULT_WRITE programs in sector_size (256 byte) pages.
+			uint32_t erase_gran = 4096;
+			uint32_t chunk = address & ~(erase_gran-1);
+			while( chunk < address + length )
+			{
+				if( ( chunk & 0xff000000 ) == 0x08000000 )
+				{
+					uint32_t sub;
+					for( sub = chunk; sub < chunk + erase_gran; sub += iss->sector_size )
+					{
+						int sector = ( sub & 0x00ffffff ) / iss->sector_size;
+						if( sector < MAX_FLASH_SECTORS ) iss->flash_sector_status[sector] = 1;
+					}
+					if( MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, CR_PER_Set ) ) goto flashoperr;
+					if( MCF.WriteWord( dev, (intptr_t)&FLASH->ADDR, chunk ) ) goto flashoperr;
+					if( MCF.PrepForLongOp ) MCF.PrepForLongOp( dev );
+					if( MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, CR_PER_Set | CR_STRT_Set ) ) goto flashoperr;
+					if( MCF.WaitForFlash && MCF.WaitForFlash( dev ) ) return -99;
+					if( MCF.WriteWord( dev, (intptr_t)&FLASH->CTLR, 0 ) ) goto flashoperr;
+					if( MCF.WriteWord( dev, (intptr_t)&FLASH->STATR, 0x30 ) ) goto flashoperr;
+				}
+				chunk += erase_gran;
+			}
+			return 0;
+		}
+
 		// 16.4.7, Step 3: Check the BSY bit of the FLASH_STATR register to confirm that there are no other programming operations in progress.
 		// skip (we make sure at the end)
 		int chunk_to_erase = address;

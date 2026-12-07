@@ -742,6 +742,23 @@ const struct RiscVChip_s ch645 = {
 	.protocol = PROTOCOL_UNSUPPORTED,
 };
 
+const struct RiscVChip_s ch32v407 = {
+	.name_str = "CH32V407",
+	.family_id = CHIP_CH32V4xx,
+	.model_id = 0x4670,
+	.ram_base = 0x20000000,
+	.ram_size = 200*1024,
+	.sector_size = 256,
+	.flash_offset = 0x08000000,
+	.flash_size = 992*1024,
+	.bootloader_offset = 0x1FFF8000,
+	.bootloader_size = 28*1024,
+	.options_offset = 0x1FFFF800,
+	.options_size = 128,
+	.interface_speed = 0x01,
+	.protocol = PROTOCOL_DEFAULT,
+};
+
 const struct RiscVChip_s * chip_collection[] = {
 	&ch32v003,
 	&ch32v002,
@@ -760,6 +777,7 @@ const struct RiscVChip_s * chip_collection[] = {
 	&ch32v305,
 	&ch32v307,
 	&ch32v317,
+	&ch32v407,
 	&ch32h415,
 	&ch32h416,
 	&ch32h417,
